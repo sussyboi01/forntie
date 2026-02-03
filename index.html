@@ -1,7 +1,286 @@
-<html>
-  <body>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Proxy</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 600px;
+            width: 100%;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 2em;
+        }
+
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 0.9em;
+        }
+
+        .input-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        input {
+            flex: 1;
+            padding: 15px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+
+        input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        button {
+            padding: 15px 30px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .info {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 10px;
+            font-size: 0.85em;
+            color: #666;
+            margin-top: 20px;
+        }
+
+        .info code {
+            background: #e0e0e0;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+        }
+
+        #loading {
+            display: none;
+            text-align: center;
+            margin-top: 20px;
+            color: #667eea;
+        }
+
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .proxy-container {
+            display: none;
+        }
+
+        .proxy-container.active {
+            display: block;
+        }
+
+        .nav-bar {
+            background: #f5f5f5;
+            padding: 10px;
+            border-radius: 10px;
+            margin-bottom: 10px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        .nav-bar button {
+            padding: 8px 16px;
+            font-size: 14px;
+        }
+
+        .nav-bar input {
+            flex: 1;
+            padding: 8px;
+            font-size: 14px;
+        }
+
+        iframe {
+            width: 100%;
+            height: 70vh;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            background: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div id="homeScreen">
+            <h1>🌐 Web Proxy</h1>
+            <p class="subtitle">Access any website securely</p>
+            
+            <div class="input-group">
+                <input type="text" id="urlInput" placeholder="Enter URL (e.g., https://example.com)" />
+                <button onclick="goToProxy()">Go</button>
+            </div>
+
+            <div class="info">
+                <strong>How to use:</strong><br>
+                Enter any URL and click Go, or manually navigate to:<br>
+                <code>yourdomain/#https://example.com</code>
+            </div>
+        </div>
+
+        <div id="proxyScreen" class="proxy-container">
+            <div class="nav-bar">
+                <button onclick="goHome()">🏠 Home</button>
+                <input type="text" id="navUrlInput" placeholder="Enter URL" />
+                <button onclick="goToProxyFromNav()">Go</button>
+            </div>
+            <iframe id="proxyFrame"></iframe>
+        </div>
+    </div>
+
+    <script src="uv/uv.bundle.js"></script>
+    <script src="uv/uv.config.js"></script>
     <script>
-      window.location.href = "https://google.com";
+        async function registerSW() {
+            if (!navigator.serviceWorker) {
+                throw new Error("Service workers are not supported in this browser.");
+            }
+
+            try {
+                await navigator.serviceWorker.register('./sw.js', {
+                    scope: __uv$config.prefix
+                });
+                console.log('Service Worker registered successfully');
+            } catch (err) {
+                console.error('Service Worker registration failed:', err);
+                throw err;
+            }
+        }
+
+        // Check if there's a URL in the hash on page load
+        window.addEventListener('DOMContentLoaded', async () => {
+            try {
+                await registerSW();
+                
+                const hash = window.location.hash.substring(1);
+                if (hash) {
+                    loadProxyFrame(hash);
+                }
+            } catch (err) {
+                alert('Failed to initialize proxy: ' + err.message);
+            }
+        });
+
+        function goToProxy() {
+            let url = document.getElementById('urlInput').value.trim();
+            
+            if (!url) {
+                alert('Please enter a URL');
+                return;
+            }
+
+            // Add https:// if no protocol specified
+            if (!url.startsWith('http://') && !url.startsWith('https://')) {
+                url = 'https://' + url;
+            }
+
+            window.location.hash = url;
+            loadProxyFrame(url);
+        }
+
+        function goToProxyFromNav() {
+            let url = document.getElementById('navUrlInput').value.trim();
+            
+            if (!url) {
+                alert('Please enter a URL');
+                return;
+            }
+
+            if (!url.startsWith('http://') && !url.startsWith('https://')) {
+                url = 'https://' + url;
+            }
+
+            window.location.hash = url;
+            loadProxyFrame(url);
+        }
+
+        function loadProxyFrame(url) {
+            document.getElementById('homeScreen').style.display = 'none';
+            document.getElementById('proxyScreen').classList.add('active');
+            document.getElementById('navUrlInput').value = url;
+
+            const iframe = document.getElementById('proxyFrame');
+            iframe.src = __uv$config.prefix + __uv$config.encodeUrl(url);
+        }
+
+        function goHome() {
+            window.location.hash = '';
+            document.getElementById('homeScreen').style.display = 'block';
+            document.getElementById('proxyScreen').classList.remove('active');
+            document.getElementById('urlInput').value = '';
+        }
+
+        // Allow Enter key to submit
+        document.getElementById('urlInput')?.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                goToProxy();
+            }
+        });
+
+        document.getElementById('navUrlInput')?.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                goToProxyFromNav();
+            }
+        });
     </script>
-  </body>
+</body>
 </html>
